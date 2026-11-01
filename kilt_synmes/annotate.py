@@ -167,6 +167,7 @@ def annotate_record(
     per_entity_budget: bool = True,
     max_workers: int = 1,
     progress_callback: Callable[[dict], None] | None = None,
+    answer_hints: Sequence[str] = (),
 ) -> dict:
     """Run every annotator over one retrieval record and collect its summaries."""
     triples = [tuple(triple) for triple in record["candidate_triples"]]
@@ -175,8 +176,8 @@ def annotate_record(
     topic_entities = [str(topic) for topic in record.get("meta", {}).get("topic_entities", [])]
     question = record["question"]
 
-    scorer = HeuristicScorer(triples, question, topic_entities)
-    prompts = PromptFactory(question, topic_entities, triples, owners, scorer)
+    scorer = HeuristicScorer(triples, " ".join((question, *answer_hints)), topic_entities)
+    prompts = PromptFactory(question, topic_entities, triples, owners, scorer, answer_hints)
 
     per_entity_limit = config.max_summary_len if per_entity_budget else None
     available_fn = availability_fn(owners, len(triples), per_entity_limit)

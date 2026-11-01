@@ -143,13 +143,14 @@ def rerun_record(
     progress_callback=None,
     model_override: str | None = None,
     ollama_url: str = "http://localhost:11434",
+    answer_hints: list[str] | None = None,
 ) -> int:
     from kilt_synmes.annotate import annotate_record, build_annotators
 
     with WRITE_LOCK:
         return _rerun_record_locked(
             annotation_path, retrieval_path, annotation_index, annotate_record,
-            build_annotators, progress_callback, model_override, ollama_url
+            build_annotators, progress_callback, model_override, ollama_url, answer_hints
         )
 
 
@@ -162,6 +163,7 @@ def _rerun_record_locked(
     progress_callback=None,
     model_override: str | None = None,
     ollama_url: str = "http://localhost:11434",
+    answer_hints: list[str] | None = None,
 ) -> int:
     records = []
     with annotation_path.open(encoding="utf-8") as handle:
@@ -206,6 +208,7 @@ def _rerun_record_locked(
         progress=False,
         per_entity_budget=record_meta.get("budget_scope", "per-entity") != "total",
         progress_callback=progress_callback,
+        answer_hints=answer_hints or (),
     )
     updated = copy.deepcopy(current)
     updated.setdefault("output", [])[0] = generated["output"][0]

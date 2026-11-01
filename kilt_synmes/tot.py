@@ -181,18 +181,23 @@ class PromptFactory:
         triples: Sequence[Triple],
         owners: Sequence[str],
         scorer: HeuristicScorer,
+        answer_hints: Sequence[str] = (),
     ):
         self.question = question
         self.topics = [str(topic) for topic in topic_entities]
         self.triples = [tuple(triple) for triple in triples]
         self.owners = list(owners)
         self.scorer = scorer
+        self.answer_hints = [str(answer) for answer in answer_hints]
 
     def _header(self) -> str:
-        return (
+        header = (
             f"Question: {self.question}\n"
             f"Topic entities: {', '.join(self.topics) if self.topics else '(none)'}"
         )
+        if self.answer_hints:
+            header += f"\nPrioritize candidate triples containing these answer targets: {', '.join(self.answer_hints)}"
+        return header
 
     def _core_predicates(self, top_n: int = 8) -> str:
         ranked = sorted(self.scorer.predicate_freqs.items(), key=lambda item: -item[1])
