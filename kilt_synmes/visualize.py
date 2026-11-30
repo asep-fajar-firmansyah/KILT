@@ -70,7 +70,7 @@ def render_html(record: dict) -> str:
         for topic, center_x, center_y in centers
     )
     edge_svg = []
-    for index, (head, relation, tail) in enumerate(triples):
+    for head, relation, tail in dict.fromkeys(triples):
         start_x, start_y = positions[head]
         end_x, end_y = positions[tail]
         direction_x, direction_y = end_x - start_x, end_y - start_y

@@ -10,7 +10,9 @@ followed
 by shortest paths of up to `--max-hops` edges that connect those seed entities
 and overlap the question context. Candidate triples are drawn from the source
 record, its optional `reasoning_path` or `original_reasoning_path`, and the
-matching full KG. Duplicate edges are removed and `--max-evidence` limits the
+matching full KG. Duplicate edges are removed within each topic's candidates;
+a direct edge shared by topic entities can appear once for each relevant topic
+with the same source provenance. `--max-evidence` limits the
 combined initial and retrieved triples per topic entity. With $n$ topic entities,
 the total candidate budget is $n \times \text{max-evidence}$. Since the source
 is a structured graph rather than Wikipedia, provenance uses `source_id`,
@@ -20,7 +22,8 @@ Initial reasoning and source triples are assigned to one topic entity using the
 following lexicographic score: direct topic touch, relation-question token
 overlap, and negative BFS distance from the topic to
 the triple. Each topic retains its top `--max-evidence` initial triples; graph
-retrieval fills any remaining capacity for that topic.
+retrieval fills any remaining capacity for that topic independently, including
+direct edges already assigned to another topic.
 
 ## Entity summary viewer
 
@@ -156,7 +159,7 @@ flowchart TD
   direct --> rank
   rank --> budget[Apply shared per-topic budget\nto direct and path retrieval]
   candidates --> paths[Question-relevant shortest paths\nbetween seed entities]
-  paths --> dedupe[De-duplicate triples across direct and path retrieval]
+  paths --> dedupe[De-duplicate triples per topic]
   budget --> dedupe
   dedupe --> cap[Cap added retrieval\nat topics x max-evidence]
   cap --> retrieval[Candidate-triple retrieval record\ntriples, provenance, metadata]
@@ -196,10 +199,11 @@ through `id` or `graph_id`, and store triples in `subgraph`, `graph`, or
 split records. `--graph-path` remains available for a JSONL graph file, which
 the exporter must stream to find matching IDs.
 
-Candidate triples are de-duplicated in this order: reasoning path, source edges,
-then added full-KG retrieval. Source and reasoning-path triples are always
-retained; source priority, shorter relations, and source order rank direct
-retrieval additions.
+Candidate triples are de-duplicated per topic in this order: reasoning path,
+source edges, then added full-KG retrieval. A direct edge may also be retrieved
+for another topic it touches. Source and reasoning-path triples are retained
+within their initial per-topic budget; source priority, shorter relations, and
+source order rank direct retrieval additions.
 
 ## Output contract
 
@@ -282,7 +286,16 @@ evaluation payload, the heuristic scorer is used as fallback so a run never stal
   then only encouraged by the soft coverage objective and can come out uneven.
 
 Per-annotator `meta.triples_per_seed_entity` reports the realized distribution; an
-entity can end below its quota when retrieval found fewer candidates for it.
+entity can end below its quota when retrieval found fewer distinct candidates for
+it. `meta.shortfall_by_seed_entity` records how many triples each short entity
+is missing, including entities with no candidates; the viewer also displays the
+shortfall. No triples are invented or repeated within an entity to fill a quota.
+
+Existing retrieval and annotation files are not changed automatically. To apply
+this to existing results, rerun retrieval with the full graph and a
+`--max-evidence` of at least the intended summary length, then rerun annotation
+against the new retrieval file. A viewer rerun against an old retrieval file
+cannot recover candidates that were not saved in that file.
 
 ## Running annotators on several GPUs
 

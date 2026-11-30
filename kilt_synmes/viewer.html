@@ -362,7 +362,8 @@ function renderRecord() {
   for (const group of summaries) {
     const section = text('section', '', 'entity');
     const heading = text('div', '', 'entity-heading');
-    heading.append(text('h3', group.topic_entity || 'Unassigned entity'), text('span', `${group.triples.length} triples`, 'count'));
+    const shortfall = group.shortfall > 0 ? ` (${group.shortfall} short of target)` : '';
+    heading.append(text('h3', group.topic_entity || 'Unassigned entity'), text('span', `${group.triples.length} triples${shortfall}`, 'count'));
     section.append(heading);
     const table = document.createElement('table');
     const head = document.createElement('thead'), row = document.createElement('tr');

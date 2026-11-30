@@ -33,11 +33,19 @@ from kilt_synmes.tot import (
 MAX_STATES_PER_EVAL_CHUNK = 5
 
 
-def availability_fn(owners: Sequence[str], num_candidates: int, per_entity_limit: int | None):
+def availability_fn(
+    owners: Sequence[str],
+    triples: Sequence[Tuple[str, ...]],
+    per_entity_limit: int | None,
+):
     """Hard cap: an entity stops accepting triples once it reaches its quota."""
 
     def available(state: Tuple[int, ...]) -> List[int]:
-        unselected = [index for index in range(num_candidates) if index not in state]
+        selected = {(owners[index], triples[index]) for index in state}
+        unselected = [
+            index for index in range(len(triples))
+            if (owners[index], triples[index]) not in selected
+        ]
         if per_entity_limit is None:
             return unselected
         used = Counter(owners[index] for index in state)
@@ -124,8 +132,7 @@ def entity_coverage(
     selected: Sequence[int],
 ) -> Dict[str, int]:
     coverage = {str(topic): 0 for topic in topic_entities}
-    for index in selected:
-        head, _, tail = triples[index]
+    for head, _, tail in {tuple(triples[index]) for index in selected}:
         endpoints = {head.lower(), tail.lower()}
         for topic in coverage:
             if topic.lower() in endpoints:
@@ -137,9 +144,12 @@ def group_by_entity(
     owners: Sequence[str],
     topic_entities: Sequence[str],
     selected: Sequence[int],
+    include_empty: bool = False,
 ) -> List[Tuple[str, List[int]]]:
     """Bucket selected candidates by seed entity, keeping topic-entity order."""
-    groups: Dict[str, List[int]] = {}
+    groups: Dict[str, List[int]] = (
+        {entity: [] for entity in topic_entities} if include_empty else {}
+    )
     for index in selected:
         groups.setdefault(owners[index], []).append(index)
     ordered = [entity for entity in topic_entities if entity in groups]
@@ -180,11 +190,12 @@ def annotate_record(
     prompts = PromptFactory(question, topic_entities, triples, owners, scorer, answer_hints)
 
     per_entity_limit = config.max_summary_len if per_entity_budget else None
-    available_fn = availability_fn(owners, len(triples), per_entity_limit)
-    buckets = len(set(owners[: len(triples)])) or 1
-    max_steps = min(
-        config.max_summary_len * buckets if per_entity_budget else config.max_summary_len,
-        len(triples),
+    available_fn = availability_fn(owners, triples, per_entity_limit)
+    candidates_by_owner = Counter(owner for owner, _ in set(zip(owners, triples)))
+    max_steps = (
+        sum(min(count, config.max_summary_len) for count in candidates_by_owner.values())
+        if per_entity_budget
+        else min(config.max_summary_len, sum(candidates_by_owner.values()))
     )
     workers = max(1, min(max_workers, len(annotators)))
 
@@ -234,8 +245,14 @@ def annotate_record(
     for annotator, (best, trace) in zip(annotators, results):
         selected = list(best.state)
         selections.append(selected)
-        grouped = group_by_entity(owners, topic_entities, selected)
+        grouped = group_by_entity(owners, topic_entities, selected, include_empty=per_entity_budget)
         ordered = [index for _, indices in grouped for index in indices]
+        counts = {entity: len(indices) for entity, indices in grouped}
+        shortfalls = {
+            entity: config.max_summary_len - counts[entity]
+            for entity in topic_entities
+            if counts.get(entity, 0) < config.max_summary_len
+        } if per_entity_budget else {}
         outputs.append(
             {
                 "answer": summarize(triples, ordered),
@@ -258,7 +275,8 @@ def annotate_record(
                     "selection_order": selected,
                     "value": round(best.value, 4),
                     "entity_coverage": entity_coverage(triples, topic_entities, selected),
-                    "triples_per_seed_entity": dict(Counter(owners[index] for index in selected)),
+                    "triples_per_seed_entity": counts,
+                    "shortfall_by_seed_entity": shortfalls,
                     "search_trace": trace,
                 },
             }

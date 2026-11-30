@@ -9,6 +9,7 @@ from kilt_synmes.annotate import (
     build_annotators,
     mean_pairwise_jaccard,
 )
+from kilt_synmes.pipeline import build_retrieval_record
 from kilt_synmes.tot import (
     HeuristicScorer,
     ToTConfig,
@@ -96,6 +97,50 @@ class TestSynMESAnnotation(unittest.TestCase):
         per_entity = summary["meta"]["triples_per_seed_entity"]
         self.assertEqual(sorted(per_entity.values()), [2, 2])
         self.assertEqual(len(summary["meta"]["selected_candidate_indices"]), 4)
+
+    def test_shared_graph_triples_fill_each_entity_without_duplicates(self):
+        graph = [("A", "connected_to", "B")]
+        graph += [("A", f"relation_{i}", f"A{i}") for i in range(4)]
+        graph += [("B", f"relation_{i}", f"B{i}") for i in range(4)]
+        record = {
+            "graph_id": 18,
+            "question": "How are A and B connected?",
+            "topic_entities": ["A", "B"],
+            "edges": [["A", "connected_to", "B"]],
+        }
+        retrieval = build_retrieval_record(record, max_evidence=5, full_graph=graph)
+        annotators = [
+            {"name": "annotator-1", "model": "scripted", "seed": 0, "backend": ScriptedBackend({})}
+        ]
+        config = ToTConfig(max_summary_len=5, n_candidates_per_task=2, n_evals=1)
+
+        summary = annotate_record(retrieval, annotators, config)["output"][0]
+
+        groups = {group["topic_entity"]: group["triples"] for group in summary["summary_by_entity"]}
+        self.assertEqual(set(groups), {"A", "B"})
+        for triples in groups.values():
+            self.assertEqual(len(triples), 5)
+            self.assertEqual(len({tuple(triple) for triple in triples}), 5)
+            self.assertIn(["A", "connected_to", "B"], triples)
+        self.assertEqual(summary["meta"]["triples_per_seed_entity"], {"A": 5, "B": 5})
+        self.assertEqual(summary["meta"]["shortfall_by_seed_entity"], {})
+
+    def test_shortfalls_include_zero_candidate_topics_and_exclude_duplicate_triples(self):
+        record = {
+            "id": "short",
+            "question": "What connects A?",
+            "candidate_triples": [["A", "relation", "X"], ["A", "relation", "X"]],
+            "provenance": [{"topic_entity": "A"}, {"topic_entity": "A"}],
+            "meta": {"topic_entities": ["A", "B"]},
+        }
+        annotators = build_annotators(1, "heuristic", None, 42, "http://localhost:11434")
+        config = ToTConfig(max_summary_len=5, n_candidates_per_task=2, n_evals=1)
+
+        summary = annotate_record(record, annotators, config)["output"][0]
+
+        self.assertEqual([len(group["triples"]) for group in summary["summary_by_entity"]], [1, 0])
+        self.assertEqual(summary["meta"]["triples_per_seed_entity"], {"A": 1, "B": 0})
+        self.assertEqual(summary["meta"]["shortfall_by_seed_entity"], {"A": 4, "B": 5})
 
     def test_total_budget_scope_caps_whole_summary(self):
         annotators = build_annotators(1, "heuristic", None, seed=42, ollama_url="http://localhost:11434")

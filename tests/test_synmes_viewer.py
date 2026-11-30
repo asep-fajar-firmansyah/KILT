@@ -36,6 +36,14 @@ def annotation_record():
 
 
 class TestSynMESViewer(unittest.TestCase):
+    def test_project_record_exposes_entity_shortfalls(self):
+        record = annotation_record()
+        record["output"][0]["meta"]["shortfall_by_seed_entity"] = {"Entity <A>": 4}
+
+        group = project_record(record)["output"][0]["summary_by_entity"][0]
+
+        self.assertEqual(group["shortfall"], 4)
+
     def test_rerun_updates_only_selected_record_and_keeps_versions(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -168,7 +176,8 @@ class TestSynMESViewer(unittest.TestCase):
         self.assertEqual(projected["output"][0]["model"], "ollama:qwen3")
         self.assertEqual(projected["output"][1]["model"], "hf:example/model")
         group = projected["output"][0]["summary_by_entity"][0]
-        self.assertEqual(set(group), {"topic_entity", "answer", "triples"})
+        self.assertEqual(set(group), {"topic_entity", "answer", "triples", "shortfall"})
+        self.assertEqual(group["shortfall"], 0)
         self.assertEqual(group["triples"], [["Entity A", "lives_in", "Paris"]])
         self.assertNotIn("hidden", json.dumps(projected).lower())
 

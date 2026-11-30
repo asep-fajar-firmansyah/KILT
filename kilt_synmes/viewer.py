@@ -58,6 +58,9 @@ def project_record(record: dict) -> dict:
                         "topic_entity": group.get("topic_entity", ""),
                         "answer": group.get("answer", ""),
                         "triples": group.get("triples", []),
+                        "shortfall": output.get("meta", {}).get("shortfall_by_seed_entity", {}).get(
+                            group.get("topic_entity", ""), 0
+                        ),
                     }
                     for group in output.get("summary_by_entity", [])
                 ],

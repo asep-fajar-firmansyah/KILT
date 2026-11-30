@@ -45,6 +45,21 @@ class TestSynMESPipeline(unittest.TestCase):
         self.assertEqual(output["meta"]["max_evidence_per_topic"], 10)
         self.assertTrue(output["meta"]["retrieved_from_full_graph"])
 
+    def test_shared_direct_triple_is_available_to_each_topic_once(self):
+        record = {
+            "graph_id": 18,
+            "question": "How are A and B connected?",
+            "topic_entities": ["A", "B"],
+            "edges": [["A", "connected_to", "B"]],
+        }
+        graph = [("A", "connected_to", "B")]
+
+        output = build_retrieval_record(record, max_evidence=5, full_graph=graph)
+
+        self.assertEqual(output["candidate_triples"], [["A", "connected_to", "B"]] * 2)
+        self.assertEqual([item["topic_entity"] for item in output["provenance"]], ["A", "B"])
+        self.assertEqual(output["provenance"][0]["source_id"], output["provenance"][1]["source_id"])
+
     def test_retrieval_uses_reasoning_path_candidates(self):
         record = {
             "graph_id": 8,
@@ -229,6 +244,25 @@ class TestSynMESPipeline(unittest.TestCase):
         self.assertIn("pointerdown", document)
         self.assertIn('class="cluster"', document)
         self.assertIn('class="group-row"', document)
+
+    def test_render_html_draws_shared_triple_once_but_lists_both_owners(self):
+        triple = ["Entity A", "linked_to", "Entity B"]
+        record = {
+            "id": "shared",
+            "question": "Which entities are linked?",
+            "candidate_triples": [triple, triple],
+            "provenance": [
+                {"topic_entity": "Entity A", "triple": triple},
+                {"topic_entity": "Entity B", "triple": triple},
+            ],
+            "meta": {"topic_entities": ["Entity A", "Entity B"]},
+        }
+
+        document = render_html(record)
+
+        self.assertEqual(document.count('class="edge"'), 1)
+        self.assertIn("Entity A (1 triples)", document)
+        self.assertIn("Entity B (1 triples)", document)
 
     def test_build_retrieval_record_stops_before_annotation(self):
         record = {

@@ -372,6 +372,7 @@ def build_retrieval_record(
 
     evidence = []
     seen_triples = set()
+    seen_by_topic = set()
     retrieved_count = 0
     initial_by_topic = {topic: 0 for topic in topics}
     retrieved_by_seed = {topic: 0 for topic in topics}
@@ -383,12 +384,17 @@ def build_retrieval_record(
         initial_topics: Sequence[str] | None = None,
     ) -> bool:
         nonlocal retrieved_count
-        if triple in seen_triples:
+        if (topic, triple) in seen_by_topic:
+            return False
+        if triple in seen_triples and topic.lower() not in {
+            triple[0].lower(), triple[2].lower()
+        }:
             return False
         owners = [owner for owner in initial_topics or [topic] if owner in initial_by_topic]
         if not mandatory and max_evidence is not None and retrieved_by_seed[topic] + initial_by_topic[topic] >= max_evidence:
             return False
         seen_triples.add(triple)
+        seen_by_topic.add((topic, triple))
         if mandatory:
             for owner in owners:
                 initial_by_topic[owner] += 1
