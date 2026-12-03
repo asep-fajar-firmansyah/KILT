@@ -1,15 +1,20 @@
+import io
 import json
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
+from unittest.mock import patch
 
 from kilt_synmes.annotate import (
     annotate_dataset,
     annotate_record,
     build_annotators,
+    main,
     mean_pairwise_jaccard,
 )
 from kilt_synmes.pipeline import build_retrieval_record
+from kilt_synmes.llm_backends import VLLMChat
 from kilt_synmes.tot import (
     HeuristicScorer,
     ToTConfig,
@@ -67,6 +72,96 @@ class ScriptedBackend:
             if task.upper() in prompt:
                 return [str(index)] * n
         return ["1"] * n
+
+
+class TestVLLMBackend(unittest.TestCase):
+    def test_chat_sends_openai_request_and_returns_all_choices(self):
+        response = {
+            "choices": [
+                {"message": {"content": " first "}},
+                {"message": {"content": "second"}},
+            ]
+        }
+        with patch.dict("os.environ", {"VLLM_API_KEY": "test-key"}), patch(
+            "urllib.request.urlopen", return_value=io.BytesIO(json.dumps(response).encode())
+        ) as urlopen:
+            backend = VLLMChat("model/name", "http://127.0.0.1:8011/v1/", seed=43)
+            result = backend.chat([{"role": "user", "content": "test"}], 0.3, 64, 2)
+
+        self.assertEqual(result, ["first", "second"])
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "http://127.0.0.1:8011/v1/chat/completions")
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
+        self.assertEqual(json.loads(request.data), {
+            "model": "model/name",
+            "messages": [{"role": "user", "content": "test"}],
+            "temperature": 0.3,
+            "max_tokens": 64,
+            "n": 2,
+            "seed": 43,
+            "stream": False,
+        })
+
+    def test_errors_are_reported(self):
+        backend = VLLMChat("model/name")
+        error = urllib.error.HTTPError(
+            "http://localhost:8000/v1/chat/completions", 404, "Not Found",
+            {}, io.BytesIO(b"model not found"),
+        )
+        with patch("urllib.request.urlopen", side_effect=error):
+            with self.assertRaisesRegex(RuntimeError, "404.*model not found"):
+                backend.chat([{"role": "user", "content": "test"}])
+        with patch("urllib.request.urlopen", return_value=io.BytesIO(b'{"choices": []}')):
+            with self.assertRaisesRegex(RuntimeError, "expected 1 text responses"):
+                backend.chat([{"role": "user", "content": "test"}])
+
+    def test_annotator_url_override_and_default(self):
+        annotators = build_annotators(
+            2, "heuristic", ["vllm:model/name", "ollama:other"], 42,
+            "http://localhost:11434", url_overrides=["http://127.0.0.1:8011/v1", "http://localhost:11435"],
+        )
+        self.assertEqual(annotators[0]["backend"].base_url, "http://127.0.0.1:8011/v1")
+        self.assertEqual(annotators[1]["backend"].base_url, "http://localhost:11435")
+        self.assertEqual(annotators[0]["backend"].seed, 42)
+        default = build_annotators(1, "vllm:model/name", None, 42, "http://localhost:11434")
+        self.assertEqual(default[0]["backend"].base_url, "http://localhost:8000/v1")
+
+    def test_cli_writes_annotation_using_vllm(self):
+        requests = []
+
+        def respond(request, timeout):
+            payload = json.loads(request.data)
+            requests.append((request.full_url, payload))
+            prompt = payload["messages"][0]["content"]
+            if prompt.startswith("EVALUATE"):
+                count = prompt.count("SUMMARY ")
+                content = json.dumps([
+                    {"idx": i, "relatedness": 0.8, "informativeness": 0.7, "coverage": 0.6}
+                    for i in range(count)
+                ])
+            else:
+                content = "1"
+            body = {"choices": [{"message": {"content": content}} for _ in range(payload["n"])]}
+            return io.BytesIO(json.dumps(body).encode())
+
+        with tempfile.TemporaryDirectory() as directory:
+            input_path = Path(directory) / "input.jsonl"
+            output_path = Path(directory) / "output.jsonl"
+            input_path.write_text(json.dumps(retrieval_record()) + "\n", encoding="utf-8")
+            args = [
+                "annotate", "--input", str(input_path), "--output", str(output_path),
+                "--annotator-model", "vllm:model/name", "--annotator-url", "http://127.0.0.1:8011/v1",
+                "--max-summary-len", "1", "--budget-scope", "total",
+                "--breadth-limit", "1", "--n-evals", "1", "--no-progress",
+            ]
+            with patch("sys.argv", args), patch("urllib.request.urlopen", side_effect=respond):
+                main()
+            output = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(output["output"][0]["meta"]["model"], "vllm:model/name")
+        self.assertTrue(output["output"][0]["provenance"])
+        self.assertTrue(any(payload["messages"][0]["content"].startswith("EVALUATE") for _, payload in requests))
+        self.assertTrue(all(url == "http://127.0.0.1:8011/v1/chat/completions" for url, _ in requests))
 
 
 class TestSynMESAnnotation(unittest.TestCase):

@@ -322,6 +322,28 @@ order regardless of which finishes first. Nested progress bars are suppressed wh
 `num_ctx` or `top_p`; lowering `num_ctx` frees the KV cache, which lets several
 large models stay resident instead of being evicted between annotators.
 
+### Using a vLLM server
+
+Start vLLM with the desired model and context length, then use its
+OpenAI-compatible `/v1` endpoint:
+
+```bash
+python3 -m kilt_synmes.annotate \
+  --input predictions/synmes/retrieval/multihop_setting.jsonl \
+  --output predictions/synmes/annotation-pools-vllm \
+  --annotator-model vllm:meta-llama/Llama-3.3-70B-Instruct \
+  --annotator-url http://127.0.0.1:8011/v1 \
+  --annotators 3 --max-workers 3
+```
+
+The model ID must match the name served by vLLM. One `--annotator-model`
+creates one annotator unless `--annotators 3` is also specified. Set the
+context length on the server (for example `vllm serve ... --max-model-len 8192`);
+`--ollama-option` does not apply to vLLM. `--vllm-url` sets the default for
+vLLM annotators, while `--annotator-url` overrides the URL per annotator.
+If the server uses `--api-key`, set `VLLM_API_KEY` in the annotation process.
+Keep the server endpoint private or use HTTPS and appropriate access controls.
+
 Each output record follows the KILT shape: `id`, `input` (the question), one
 `output` entry per annotator (`answer` summary text, `provenance` of the selected
 triples, and `meta` with the selected indices, value, per-entity coverage, and the

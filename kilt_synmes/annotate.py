@@ -332,6 +332,7 @@ def build_annotators(
     ollama_url: str,
     ollama_options: Dict[str, object] | None = None,
     url_overrides: Sequence[str] | None = None,
+    vllm_url: str = "http://localhost:8000/v1",
 ) -> List[dict]:
     overrides = list(model_overrides or [])
     if overrides and len(overrides) not in (1, count):
@@ -343,12 +344,14 @@ def build_annotators(
     backends: Dict[Tuple[str, int, str], object] = {}
     for position in range(count):
         model = overrides[position] if len(overrides) == count else (overrides[0] if overrides else default_model)
-        url = urls[position] if len(urls) == count else (urls[0] if urls else ollama_url)
+        default_url = vllm_url if model.startswith("vllm:") else ollama_url
+        url = urls[position] if len(urls) == count else (urls[0] if urls else default_url)
         annotator_seed = seed + position
         key = (model, annotator_seed, url)
         if key not in backends:
             backends[key] = build_backend(
-                model, seed=annotator_seed, ollama_url=url, ollama_options=ollama_options
+                model, seed=annotator_seed, ollama_url=url, ollama_options=ollama_options,
+                vllm_url=url,
             )
         annotators.append(
             {
@@ -482,7 +485,7 @@ def main() -> None:
     parser.add_argument(
         "--model",
         default="heuristic",
-        help="Backend spec: 'heuristic', 'ollama:<model>', or '[hf:]<huggingface-model-id>'",
+        help="Backend spec: 'heuristic', 'ollama:<model>', 'vllm:<model>', or '[hf:]<model>'",
     )
     parser.add_argument(
         "--annotator-model",
@@ -491,11 +494,12 @@ def main() -> None:
         help="Per-annotator backend spec; repeat once per annotator to mix models",
     )
     parser.add_argument("--ollama-url", default="http://localhost:11434")
+    parser.add_argument("--vllm-url", default="http://localhost:8000/v1", help="vLLM API base URL")
     parser.add_argument(
         "--annotator-url",
         action="append",
         default=None,
-        help="Per-annotator Ollama URL; repeat once per annotator to spread over GPUs",
+        help="Per-annotator Ollama or vLLM URL; repeat once per annotator to spread over servers",
     )
     parser.add_argument(
         "--max-workers",
@@ -571,6 +575,7 @@ def main() -> None:
         args.ollama_url,
         parse_ollama_options(args.ollama_option),
         args.annotator_url,
+        args.vllm_url,
     )
     print(f"input        : {args.input}")
     print(f"output       : {args.output}")
