@@ -294,8 +294,18 @@ shortfall. No triples are invented or repeated within an entity to fill a quota.
 Existing retrieval and annotation files are not changed automatically. To apply
 this to existing results, rerun retrieval with the full graph and a
 `--max-evidence` of at least the intended summary length, then rerun annotation
-against the new retrieval file. A viewer rerun against an old retrieval file
+against the new retrieval file using a new output location or `--overwrite`.
+A viewer rerun against an old retrieval file
 cannot recover candidates that were not saved in that file.
+
+Annotation automatically resumes existing output by skipping completed record
+IDs, including repeated IDs by occurrence. The input and annotation settings
+should be unchanged: existing records are not updated or checked for matching
+models, annotator counts, or search parameters. Use a new output location for
+different settings, or pass `--overwrite` to intentionally discard existing
+output. `--resume` remains available but is no longer required. A truncated
+final output line is removed on resume; malformed complete lines stop the run
+without changing the output.
 
 ## Running annotators on several GPUs
 

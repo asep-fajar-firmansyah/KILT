@@ -304,7 +304,7 @@ class TestSynMESAnnotation(unittest.TestCase):
             with target.open("a", encoding="utf-8") as handle:
                 handle.write('{"id": "rec-2", "input": "trunca')
 
-            written = annotate_dataset(source, target, annotators, self.config, resume=True)
+            written = annotate_dataset(source, target, annotators, self.config)
 
             self.assertEqual(written, 1)
             ids = [json.loads(line)["id"] for line in target.read_text(encoding="utf-8").splitlines()]
@@ -324,6 +324,42 @@ class TestSynMESAnnotation(unittest.TestCase):
 
             self.assertEqual(written, 2)
             self.assertEqual(len(target.read_text(encoding="utf-8").splitlines()), 3)
+
+    def test_cli_resumes_by_default_and_overwrites_only_when_requested(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "in.jsonl"
+            target = Path(directory) / "out.jsonl"
+            source.write_text(json.dumps(self.record) + "\n", encoding="utf-8")
+            args = [
+                "annotate", "--input", str(source), "--output", str(target),
+                "--annotators", "1", "--max-summary-len", "1", "--no-progress",
+            ]
+            with patch("sys.argv", args):
+                main()
+            original = target.read_text(encoding="utf-8")
+            with patch("sys.argv", args), patch(
+                "kilt_synmes.annotate.annotate_record", side_effect=AssertionError("should resume")
+            ):
+                main()
+            self.assertEqual(target.read_text(encoding="utf-8"), original)
+
+            changed = dict(self.record, question="A different question")
+            source.write_text(json.dumps(changed) + "\n", encoding="utf-8")
+            with patch("sys.argv", args + ["--overwrite"]):
+                main()
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["input"], "A different question")
+
+    def test_resume_rejects_malformed_complete_line_without_changing_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "in.jsonl"
+            target = Path(directory) / "out.jsonl"
+            source.write_text(json.dumps(self.record) + "\n", encoding="utf-8")
+            original = '{"id":"existing"}\ninvalid\n'
+            target.write_text(original, encoding="utf-8")
+            annotators = build_annotators(1, "heuristic", None, 42, "http://localhost:11434")
+            with self.assertRaisesRegex(ValueError, "Invalid JSON.*line 2"):
+                annotate_dataset(source, target, annotators, self.config)
+            self.assertEqual(target.read_text(encoding="utf-8"), original)
 
     def test_aggregate_votes_parses_fenced_json(self):
         raw = '```json\n[{"idx": 0, "relatedness": 1.0, "informativeness": 1.0, "coverage": 1.0}]\n```'

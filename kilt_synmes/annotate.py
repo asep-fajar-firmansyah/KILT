@@ -390,7 +390,7 @@ def describe_backends(annotators: Sequence[dict]) -> str:
 
 
 def completed_counts(target: Path) -> Counter:
-    """Count ids already written, dropping any truncated final line in place.
+    """Count ids already written, removing only a truncated final line.
 
     Record ids are not unique (one graph yields several questions), so resume
     counts occurrences instead of deduplicating.
@@ -398,19 +398,32 @@ def completed_counts(target: Path) -> Counter:
     if not target.is_file():
         return Counter()
     counts: Counter = Counter()
-    kept: List[str] = []
-    with target.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if "id" not in record:
-                continue
+    with target.open("rb") as handle:
+        lines = handle.readlines()
+    truncate_at = None
+    offset = 0
+    for index, line in enumerate(lines):
+        try:
+            record = json.loads(line)
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            if index == len(lines) - 1 and not line.endswith(b"\n"):
+                truncate_at = offset
+                break
+            raise ValueError(f"Invalid JSON in {target} at line {index + 1}; output was not changed") from error
+        if not isinstance(record, dict) or "id" not in record:
+            raise ValueError(f"Missing record id in {target} at line {index + 1}; output was not changed")
+        try:
             counts[record["id"]] += 1
-            kept.append(line if line.endswith("\n") else line + "\n")
-    with target.open("w", encoding="utf-8") as handle:
-        handle.writelines(kept)
+        except TypeError as error:
+            raise ValueError(f"Invalid record id in {target} at line {index + 1}; output was not changed") from error
+        offset += len(line)
+    if truncate_at is not None:
+        print(f"{target.name}: removing incomplete final line before resuming")
+        with target.open("r+b") as handle:
+            handle.truncate(truncate_at)
+    elif lines and not lines[-1].endswith(b"\n"):
+        with target.open("ab") as handle:
+            handle.write(b"\n")
     return counts
 
 
@@ -423,7 +436,7 @@ def annotate_dataset(
     progress: bool = False,
     per_entity_budget: bool = True,
     max_workers: int = 1,
-    resume: bool = False,
+    resume: bool = True,
 ) -> int:
     if not input_path.exists():
         raise FileNotFoundError(
@@ -532,10 +545,19 @@ def main() -> None:
     parser.add_argument("--w-coverage", type=float, default=DEFAULT_OBJECTIVE_WEIGHTS["coverage"])
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--limit", type=int, default=None)
-    parser.add_argument(
+    output_mode = parser.add_mutually_exclusive_group()
+    output_mode.add_argument(
         "--resume",
+        dest="resume",
         action="store_true",
-        help="Skip records already present in the output and append to it",
+        default=True,
+        help="Skip records already present in the output and append to it (default)",
+    )
+    output_mode.add_argument(
+        "--overwrite",
+        dest="resume",
+        action="store_false",
+        help="Discard existing output and rerun all records",
     )
     parser.add_argument("--no-progress", action="store_true", help="Disable progress bars")
     args = parser.parse_args()
