@@ -28,6 +28,7 @@ def rerun_until_answers_present(
     progress_callback=None,
     model_override: str | None = None,
     ollama_url: str = "http://localhost:11434",
+    vllm_url: str = "http://localhost:8000/v1",
 ) -> dict:
     result = evaluate_annotation(annotation_path, gold_path, annotation_index)["record"]
     present_answers = set(result["present_answers"])
@@ -45,6 +46,7 @@ def rerun_until_answers_present(
             progress_callback=progress_callback,
             model_override=model_override,
             ollama_url=ollama_url,
+            vllm_url=vllm_url,
             answer_hints=result["missing_answers"],
         )
         updated = evaluate_annotation(annotation_path, gold_path, annotation_index)["record"]
@@ -94,6 +96,11 @@ def main() -> int:
         "--ollama-url",
         default="http://localhost:11434",
         help="Ollama server URL (default: http://localhost:11434)",
+    )
+    parser.add_argument(
+        "--vllm-url",
+        default="http://localhost:8000/v1",
+        help="vLLM OpenAI-compatible API base URL (default: http://localhost:8000/v1)",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="List matching records without rerunning them"
@@ -176,6 +183,7 @@ def main() -> int:
                 progress_callback=progress_callback,
                 model_override=args.model,
                 ollama_url=args.ollama_url,
+                vllm_url=args.vllm_url,
             )
             if result["all_answers_present"] != 1:
                 unresolved += 1

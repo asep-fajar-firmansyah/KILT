@@ -10,7 +10,14 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 from unittest.mock import Mock, patch
 
-from kilt_synmes.viewer import dataset_model, dataset_paths, load_summaries, make_handler, project_record
+from kilt_synmes.viewer import (
+    _rerun_record_locked,
+    dataset_model,
+    dataset_paths,
+    load_summaries,
+    make_handler,
+    project_record,
+)
 
 
 def annotation_record():
@@ -36,6 +43,41 @@ def annotation_record():
 
 
 class TestSynMESViewer(unittest.TestCase):
+    def test_rerun_passes_vllm_url_to_backend_builder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            annotation_path = root / "annotation-pools" / "sample.jsonl"
+            retrieval_path = root / "retrieval" / "sample.jsonl"
+            annotation_path.parent.mkdir()
+            retrieval_path.parent.mkdir()
+            annotation_path.write_text(
+                json.dumps({
+                    "id": "record-1",
+                    "output": [{"meta": {"model": "vllm:model/name", "seed": 42}}],
+                    "meta": {},
+                }) + "\n",
+                encoding="utf-8",
+            )
+            retrieval_path.write_text(
+                json.dumps({"id": "record-1", "candidate_triples": []}) + "\n",
+                encoding="utf-8",
+            )
+            generated = {"output": [{"answer": "updated"}]}
+            build_annotators = Mock(return_value=[{"name": "annotator-1"}])
+            _rerun_record_locked(
+                annotation_path,
+                retrieval_path,
+                0,
+                Mock(return_value=generated),
+                build_annotators,
+                vllm_url="http://127.0.0.1:8011/v1",
+            )
+
+            self.assertEqual(
+                build_annotators.call_args.kwargs["vllm_url"],
+                "http://127.0.0.1:8011/v1",
+            )
+
     def test_project_record_exposes_entity_shortfalls(self):
         record = annotation_record()
         record["output"][0]["meta"]["shortfall_by_seed_entity"] = {"Entity <A>": 4}

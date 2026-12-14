@@ -354,6 +354,18 @@ vLLM annotators, while `--annotator-url` overrides the URL per annotator.
 If the server uses `--api-key`, set `VLLM_API_KEY` in the annotation process.
 Keep the server endpoint private or use HTTPS and appropriate access controls.
 
+The answer-repair script also supports vLLM. Set its endpoint with
+`--vllm-url`, separately from `--ollama-url`:
+
+```bash
+python3 scripts/rerun_missing_answers.py \
+  --annotations predictions/synmes/annotation-pools-vllm/multihop_setting.jsonl \
+  --retrieval predictions/synmes/retrieval/multihop_setting.jsonl \
+  --gold datasets/M3GQA/test/multihop_setting.jsonl \
+  --model vllm:meta-llama/Llama-3.3-70B-Instruct \
+  --vllm-url http://127.0.0.1:8011/v1
+```
+
 Each output record follows the KILT shape: `id`, `input` (the question), one
 `output` entry per annotator (`answer` summary text, `provenance` of the selected
 triples, and `meta` with the selected indices, value, per-entity coverage, and the

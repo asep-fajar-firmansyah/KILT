@@ -147,13 +147,22 @@ def rerun_record(
     model_override: str | None = None,
     ollama_url: str = "http://localhost:11434",
     answer_hints: list[str] | None = None,
+    vllm_url: str = "http://localhost:8000/v1",
 ) -> int:
     from kilt_synmes.annotate import annotate_record, build_annotators
 
     with WRITE_LOCK:
         return _rerun_record_locked(
-            annotation_path, retrieval_path, annotation_index, annotate_record,
-            build_annotators, progress_callback, model_override, ollama_url, answer_hints
+            annotation_path=annotation_path,
+            retrieval_path=retrieval_path,
+            annotation_index=annotation_index,
+            annotate_record=annotate_record,
+            build_annotators=build_annotators,
+            progress_callback=progress_callback,
+            model_override=model_override,
+            ollama_url=ollama_url,
+            answer_hints=answer_hints,
+            vllm_url=vllm_url,
         )
 
 
@@ -167,6 +176,7 @@ def _rerun_record_locked(
     model_override: str | None = None,
     ollama_url: str = "http://localhost:11434",
     answer_hints: list[str] | None = None,
+    vllm_url: str = "http://localhost:8000/v1",
 ) -> int:
     records = []
     with annotation_path.open(encoding="utf-8") as handle:
@@ -200,7 +210,7 @@ def _rerun_record_locked(
         objective_weights=weights,
     )
     annotator = build_annotators(
-        1, str(model), None, output_meta.get("seed", 42), ollama_url
+        1, str(model), None, output_meta.get("seed", 42), ollama_url, vllm_url=vllm_url
     )
     if progress_callback:
         progress_callback({"type": "log", "message": f"Connected to annotator model {model}."})
